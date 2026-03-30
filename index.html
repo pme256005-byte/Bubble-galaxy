@@ -1,0 +1,730 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+  <title>🌈 BUBBLE GALAXY ✨</title>
+  <style>
+    * {
+      margin: 0;
+      padding: 0;
+      box-sizing: border-box;
+      user-select: none;
+      -webkit-tap-highlight-color: transparent;
+    }
+
+    body {
+      min-height: 100vh;
+      background: linear-gradient(145deg, #0a0f1e 0%, #0a1a2a 100%);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-family: 'Segoe UI', 'Poppins', system-ui, sans-serif;
+      overflow: hidden;
+      touch-action: none;
+    }
+
+    /* glass panel with combo effect */
+    .game-ui {
+      position: fixed;
+      top: 15px;
+      left: 0;
+      right: 0;
+      display: flex;
+      justify-content: center;
+      gap: 20px;
+      z-index: 100;
+      pointer-events: none;
+      flex-wrap: wrap;
+      padding: 0 10px;
+    }
+
+    .stat-card {
+      background: rgba(0, 0, 0, 0.55);
+      backdrop-filter: blur(12px);
+      border-radius: 60px;
+      padding: 8px 20px;
+      border: 1px solid rgba(255, 215, 150, 0.6);
+      color: white;
+      font-weight: bold;
+      font-size: 1.3rem;
+      font-family: monospace;
+      letter-spacing: 1px;
+      box-shadow: 0 5px 20px rgba(0,0,0,0.3);
+      pointer-events: auto;
+    }
+
+    .stat-card span {
+      color: #ffd966;
+      font-size: 1.6rem;
+      font-weight: 800;
+      margin-left: 8px;
+    }
+
+    .combo-badge {
+      background: linear-gradient(135deg, #ff9966, #ff5e62);
+      animation: pulse 0.6s ease;
+    }
+
+    @keyframes pulse {
+      0% { transform: scale(1); opacity: 0.7; }
+      50% { transform: scale(1.08); opacity: 1; text-shadow: 0 0 8px gold; }
+      100% { transform: scale(1); }
+    }
+
+    .powerup-indicator {
+      position: fixed;
+      bottom: 80px;
+      left: 50%;
+      transform: translateX(-50%);
+      background: rgba(0,0,0,0.7);
+      backdrop-filter: blur(8px);
+      padding: 6px 18px;
+      border-radius: 40px;
+      font-size: 0.8rem;
+      color: #ffaa66;
+      font-weight: bold;
+      z-index: 100;
+      font-family: monospace;
+      white-space: nowrap;
+      pointer-events: none;
+      border: 1px solid #ffaa66;
+      transition: 0.2s;
+    }
+
+    .reset-btn {
+      position: fixed;
+      bottom: 20px;
+      right: 20px;
+      background: rgba(0,0,0,0.6);
+      backdrop-filter: blur(8px);
+      border: none;
+      border-radius: 50px;
+      color: white;
+      font-size: 0.9rem;
+      padding: 10px 20px;
+      font-weight: bold;
+      cursor: pointer;
+      z-index: 200;
+      transition: 0.2s;
+      font-family: monospace;
+      border: 1px solid rgba(255,200,100,0.7);
+      letter-spacing: 1px;
+    }
+
+    .reset-btn:active {
+      transform: scale(0.92);
+      background: #ff884d;
+      color: #1a1a2e;
+    }
+
+    .hint {
+      position: fixed;
+      bottom: 20px;
+      left: 20px;
+      background: rgba(0,0,0,0.4);
+      backdrop-filter: blur(4px);
+      border-radius: 30px;
+      padding: 5px 14px;
+      font-size: 0.7rem;
+      color: #bbd9ff;
+      font-weight: 500;
+      pointer-events: none;
+      font-family: monospace;
+    }
+
+    canvas {
+      display: block;
+      width: 100%;
+      height: 100%;
+      cursor: crosshair;
+      background: radial-gradient(circle at 30% 20%, #1a2a3a, #030c17);
+    }
+  </style>
+</head>
+<body>
+
+<div class="game-ui">
+  <div class="stat-card">💥 SCORE <span id="scoreValue">0</span></div>
+  <div class="stat-card" id="comboCard">⚡ COMBO <span id="comboValue">0</span></div>
+</div>
+<div class="powerup-indicator" id="powerupText">✨ click golden bubbles for power ✨</div>
+<button class="reset-btn" id="resetBtn">🌀 RESTART</button>
+<div class="hint">🎯 tap bubbles | ⚡ chain combos | 🌟 golden = frenzy</div>
+
+<canvas id="bubbleCanvas"></canvas>
+
+<script>
+  (function() {
+    const canvas = document.getElementById('bubbleCanvas');
+    const ctx = canvas.getContext('2d');
+    let width, height;
+    
+    // Game state
+    let score = 0;
+    let combo = 0;
+    let comboMeter = 0;
+    let lastPopTime = 0;
+    let powerMode = false;      // frenzy mode: double points & faster pops
+    let powerModeTimer = 0;
+    let goldenBubblePresent = false;
+    
+    let bubbles = [];
+    let particles = [];
+    let animationId;
+    let frameCounter = 0;
+    
+    // Settings
+    const MAX_BUBBLES = 28;
+    const BASE_SPAWN_DELAY = 35;
+    let spawnDelay = BASE_SPAWN_DELAY;
+    
+    // Colors & style
+    const rand = (min, max) => min + Math.random() * (max - min);
+    const randInt = (min, max) => Math.floor(rand(min, max + 1));
+    
+    // === PARTICLE SYSTEM (burst effect) ===
+    class Particle {
+      constructor(x, y, color) {
+        this.x = x;
+        this.y = y;
+        this.vx = (Math.random() - 0.5) * 6;
+        this.vy = (Math.random() - 0.5) * 6 - 2;
+        this.life = 1.0;
+        this.size = rand(3, 8);
+        this.color = color;
+        this.gravity = 0.15;
+      }
+      update() {
+        this.x += this.vx;
+        this.y += this.vy;
+        this.vy += this.gravity;
+        this.life -= 0.025;
+        this.size *= 0.98;
+      }
+      draw() {
+        ctx.save();
+        ctx.globalAlpha = this.life * 0.9;
+        ctx.beginPath();
+        ctx.arc(this.x, this.y, this.size, 0, Math.PI * 2);
+        ctx.fillStyle = this.color;
+        ctx.fill();
+        ctx.restore();
+      }
+    }
+    
+    // === BUBBLE CLASS (now with types) ===
+    class Bubble {
+      constructor(x, y, radius, vx, vy, type = 'normal') {
+        this.x = x;
+        this.y = y;
+        this.radius = radius;
+        this.vx = vx;
+        this.vy = vy;
+        this.type = type; // 'normal', 'golden', 'ice'
+        this.glowIntensity = 0.6 + Math.random() * 0.4;
+        this.wobble = Math.random() * Math.PI * 2;
+        
+        // colors based on type
+        if (type === 'golden') {
+          this.color1 = '#FFD966';
+          this.color2 = '#FFB347';
+          this.color3 = '#FFE55C';
+          this.points = 5;
+        } else if (type === 'ice') {
+          this.color1 = '#7BC8FF';
+          this.color2 = '#4A9EFF';
+          this.color3 = '#C0E0FF';
+          this.points = 3;
+        } else {
+          // normal rainbow bubble
+          const hue = randInt(0, 360);
+          this.color1 = `hsl(${hue}, 80%, 65%)`;
+          this.color2 = `hsl(${hue + 30}, 85%, 60%)`;
+          this.color3 = `hsl(${hue + 15}, 90%, 75%)`;
+          this.points = 1;
+        }
+      }
+      
+      update() {
+        this.x += this.vx;
+        this.y += this.vy;
+        this.wobble += 0.03;
+        
+        // Edge bounce with damping
+        if (this.x - this.radius <= 0) {
+          this.x = this.radius;
+          this.vx = -this.vx * 0.92;
+        }
+        if (this.x + this.radius >= width) {
+          this.x = width - this.radius;
+          this.vx = -this.vx * 0.92;
+        }
+        if (this.y - this.radius <= 0) {
+          this.y = this.radius;
+          this.vy = -this.vy * 0.92;
+        }
+        if (this.y + this.radius >= height) {
+          this.y = height - this.radius;
+          this.vy = -this.vy * 0.92;
+        }
+        
+        // gentle drag
+        this.vx *= 0.998;
+        this.vy *= 0.998;
+        
+        // tiny random drift to keep alive
+        if (Math.abs(this.vx) < 0.08 && Math.abs(this.vy) < 0.08) {
+          this.vx += (Math.random() - 0.5) * 0.1;
+          this.vy += (Math.random() - 0.5) * 0.1;
+        }
+        
+        // golden bubble pulses
+        if (this.type === 'golden') {
+          this.glowIntensity = 0.7 + Math.sin(Date.now() * 0.008) * 0.3;
+        }
+      }
+      
+      draw() {
+        ctx.save();
+        // shadow for depth
+        ctx.shadowBlur = this.type === 'golden' ? 18 : 10;
+        ctx.shadowColor = this.type === 'golden' ? '#ffcc66' : `rgba(255,200,100,0.5)`;
+        
+        const grad = ctx.createRadialGradient(
+          this.x - this.radius * 0.25, this.y - this.radius * 0.25, this.radius * 0.15,
+          this.x, this.y, this.radius * 0.9
+        );
+        
+        if (this.type === 'golden') {
+          grad.addColorStop(0, '#FFE484');
+          grad.addColorStop(0.5, '#FFB347');
+          grad.addColorStop(1, '#FF8C42');
+        } else if (this.type === 'ice') {
+          grad.addColorStop(0, '#B0E0FF');
+          grad.addColorStop(0.6, '#6CB4EE');
+          grad.addColorStop(1, '#3A86FF');
+        } else {
+          grad.addColorStop(0, this.color1);
+          grad.addColorStop(0.6, this.color2);
+          grad.addColorStop(1, this.color3);
+        }
+        
+        ctx.beginPath();
+        ctx.arc(this.x, this.y, this.radius, 0, Math.PI * 2);
+        ctx.fillStyle = grad;
+        ctx.globalAlpha = 0.92;
+        ctx.fill();
+        
+        // special effects for golden
+        if (this.type === 'golden') {
+          ctx.beginPath();
+          ctx.arc(this.x, this.y, this.radius - 2, 0, Math.PI * 2);
+          ctx.strokeStyle = `rgba(255, 220, 100, ${0.7 + Math.sin(Date.now() * 0.01) * 0.3})`;
+          ctx.lineWidth = 3;
+          ctx.stroke();
+          
+          // star twinkle
+          for (let i = 0; i < 3; i++) {
+            ctx.beginPath();
+            ctx.arc(this.x + Math.sin(this.wobble + i) * this.radius * 0.4, 
+                    this.y + Math.cos(this.wobble * 1.3 + i) * this.radius * 0.3, 
+                    2, 0, Math.PI * 2);
+            ctx.fillStyle = `rgba(255,255,180,0.9)`;
+            ctx.fill();
+          }
+        } else if (this.type === 'ice') {
+          ctx.beginPath();
+          ctx.arc(this.x, this.y, this.radius - 1, 0, Math.PI * 2);
+          ctx.strokeStyle = `rgba(200, 230, 255, 0.7)`;
+          ctx.lineWidth = 1.5;
+          ctx.stroke();
+        }
+        
+        // main highlight
+        ctx.beginPath();
+        ctx.arc(this.x - this.radius * 0.2, this.y - this.radius * 0.25, this.radius * 0.22, 0, Math.PI * 2);
+        ctx.fillStyle = `rgba(255, 250, 210, 0.5)`;
+        ctx.fill();
+        
+        ctx.restore();
+      }
+    }
+    
+    // === create bubble (random position & type) ===
+    function createBubble(customX = null, customY = null, forceType = null) {
+      let radius = randInt(16, 28);
+      let x, y;
+      if (customX !== null && customY !== null) {
+        x = customX;
+        y = customY;
+      } else {
+        x = rand(radius + 10, width - radius - 10);
+        y = rand(radius + 10, height - radius - 10);
+      }
+      
+      let vx = rand(-1.4, 1.4);
+      let vy = rand(-1.4, 1.4);
+      if (Math.abs(vx) < 0.3) vx += (Math.random() - 0.5) * 0.8;
+      if (Math.abs(vy) < 0.3) vy += (Math.random() - 0.5) * 0.8;
+      
+      let type = 'normal';
+      if (forceType) {
+        type = forceType;
+      } else {
+        // golden spawn chance (only if none present)
+        if (!goldenBubblePresent && Math.random() < 0.018) {
+          type = 'golden';
+          goldenBubblePresent = true;
+        } else if (Math.random() < 0.07) {
+          type = 'ice';
+        }
+      }
+      
+      return new Bubble(x, y, radius, vx, vy, type);
+    }
+    
+    // === spawn bubbles & maintain count ===
+    function maintainBubbles() {
+      if (bubbles.length < MAX_BUBBLES && frameCounter % spawnDelay === 0) {
+        let newBub = createBubble();
+        bubbles.push(newBub);
+      }
+      // extra golden removal flag reset
+      const hasGolden = bubbles.some(b => b.type === 'golden');
+      goldenBubblePresent = hasGolden;
+    }
+    
+    // === POP MECHANICS with combo & powerups ===
+    function popBubble(clickX, clickY) {
+      let popped = false;
+      for (let i = bubbles.length - 1; i >= 0; i--) {
+        const b = bubbles[i];
+        const dx = clickX - b.x;
+        const dy = clickY - b.y;
+        if (Math.hypot(dx, dy) <= b.radius) {
+          // calculate points
+          let addPoints = b.points;
+          if (powerMode) addPoints *= 2;
+          
+          // COMBO SYSTEM: if pop within 0.8 seconds, increase combo
+          const now = Date.now();
+          if (now - lastPopTime < 800) {
+            combo++;
+            comboMeter++;
+            if (combo > 15) combo = 15;
+          } else {
+            combo = 1;
+            comboMeter = 1;
+          }
+          lastPopTime = now;
+          
+          // Bonus for high combo
+          let comboBonus = Math.floor(combo / 3);
+          addPoints += comboBonus;
+          
+          score += addPoints;
+          updateUI();
+          
+          // visual burst
+          createPopExplosion(b.x, b.y, b.type);
+          
+          // special effect based on bubble type
+          if (b.type === 'golden') {
+            activatePowerMode();
+            // extra points
+            score += 10;
+            updateUI();
+            // create golden shockwave
+            createGoldenWave(b.x, b.y);
+          } else if (b.type === 'ice') {
+            // ice bubble: slows down nearby bubbles (tiny freeze effect)
+            freezeNearby(b.x, b.y);
+          }
+          
+          bubbles.splice(i, 1);
+          popped = true;
+          break;
+        }
+      }
+      
+      if (popped) {
+        // replace popped bubble with new one
+        if (bubbles.length < MAX_BUBBLES + 2) {
+          let newType = null;
+          if (!goldenBubblePresent && Math.random() < 0.03) newType = 'golden';
+          bubbles.push(createBubble(null, null, newType));
+        }
+      }
+      
+      // update power mode timer
+      if (powerMode) {
+        powerModeTimer -= 0.5;
+        if (powerModeTimer <= 0) {
+          powerMode = false;
+          document.getElementById('powerupText').innerHTML = '✨ click golden bubbles for frenzy ✨';
+          document.getElementById('powerupText').style.color = '#ffaa66';
+          spawnDelay = BASE_SPAWN_DELAY;
+        } else {
+          document.getElementById('powerupText').innerHTML = `⚡ FRENZY MODE! ${Math.ceil(powerModeTimer)}s ⚡`;
+        }
+      }
+    }
+    
+    function activatePowerMode() {
+      powerMode = true;
+      powerModeTimer = 6;
+      spawnDelay = 18; // faster spawns
+      document.getElementById('powerupText').innerHTML = `⚡ FRENZY MODE ACTIVE! 6s ⚡`;
+      document.getElementById('powerupText').style.color = '#ff5500';
+      // add screen flash
+      createScreenFlash();
+    }
+    
+    function freezeNearby(x, y) {
+      for (let b of bubbles) {
+        const dist = Math.hypot(b.x - x, b.y - y);
+        if (dist < 100) {
+          b.vx *= 0.5;
+          b.vy *= 0.5;
+        }
+      }
+    }
+    
+    function createGoldenWave(cx, cy) {
+      for (let i = 0; i < 18; i++) {
+        particles.push(new Particle(cx + (Math.random() - 0.5) * 60, cy + (Math.random() - 0.5) * 60, '#FFD966'));
+      }
+    }
+    
+    function createScreenFlash() {
+      const flash = document.createElement('div');
+      flash.style.position = 'fixed';
+      flash.style.top = 0;
+      flash.style.left = 0;
+      flash.style.width = '100%';
+      flash.style.height = '100%';
+      flash.style.backgroundColor = 'rgba(255,200,100,0.3)';
+      flash.style.pointerEvents = 'none';
+      flash.style.zIndex = 999;
+      document.body.appendChild(flash);
+      setTimeout(() => flash.remove(), 200);
+    }
+    
+    function createPopExplosion(x, y, type) {
+      let color = type === 'golden' ? '#FFB347' : (type === 'ice' ? '#7BC8FF' : '#FFAA66');
+      let count = type === 'golden' ? 15 : 8;
+      for (let i = 0; i < count; i++) {
+        particles.push(new Particle(x, y, color));
+      }
+    }
+    
+    // === UI update ===
+    function updateUI() {
+      document.getElementById('scoreValue').innerText = score;
+      document.getElementById('comboValue').innerText = combo;
+      const comboCard = document.getElementById('comboCard');
+      if (combo > 2) {
+        comboCard.classList.add('combo-badge');
+        setTimeout(() => comboCard.classList.remove('combo-badge'), 300);
+      }
+    }
+    
+    // === collision handling between bubbles ===
+    function handleCollisions() {
+      for (let i = 0; i < bubbles.length; i++) {
+        for (let j = i + 1; j < bubbles.length; j++) {
+          const a = bubbles[i];
+          const b = bubbles[j];
+          const dx = a.x - b.x;
+          const dy = a.y - b.y;
+          const dist = Math.hypot(dx, dy);
+          const minDist = a.radius + b.radius;
+          if (dist < minDist) {
+            const angle = Math.atan2(dy, dx);
+            const overlap = minDist - dist;
+            const moveX = Math.cos(angle) * overlap * 0.5;
+            const moveY = Math.sin(angle) * overlap * 0.5;
+            a.x += moveX;
+            a.y += moveY;
+            b.x -= moveX;
+            b.y -= moveY;
+            
+            const vRelX = a.vx - b.vx;
+            const vRelY = a.vy - b.vy;
+            const dot = vRelX * Math.cos(angle) + vRelY * Math.sin(angle);
+            if (dot < 0) {
+              const e = 0.8;
+              const impulse = (1 + e) * dot / 2;
+              a.vx -= impulse * Math.cos(angle);
+              a.vy -= impulse * Math.sin(angle);
+              b.vx += impulse * Math.cos(angle);
+              b.vy += impulse * Math.sin(angle);
+            }
+            
+            // boundary clamp
+            a.x = Math.min(Math.max(a.x, a.radius + 2), width - a.radius - 2);
+            a.y = Math.min(Math.max(a.y, a.radius + 2), height - a.radius - 2);
+            b.x = Math.min(Math.max(b.x, b.radius + 2), width - b.radius - 2);
+            b.y = Math.min(Math.max(b.y, b.radius + 2), height - b.radius - 2);
+          }
+        }
+      }
+    }
+    
+    // === particle updater ===
+    function updateParticles() {
+      for (let i = 0; i < particles.length; i++) {
+        particles[i].update();
+        if (particles[i].life <= 0 || particles[i].size <= 0.2) {
+          particles.splice(i, 1);
+          i--;
+        }
+      }
+    }
+    
+    // === background floating orbs ===
+    let bgStars = [];
+    function initStars() {
+      for (let i = 0; i < 80; i++) {
+        bgStars.push({ x: Math.random() * 2000, y: Math.random() * 2000, size: rand(1, 3), alpha: rand(0.2, 0.6) });
+      }
+    }
+    function drawStars() {
+      for (let s of bgStars) {
+        ctx.beginPath();
+        ctx.arc(s.x % width, s.y % height, s.size, 0, Math.PI * 2);
+        ctx.fillStyle = `rgba(255, 240, 200, ${s.alpha + Math.sin(Date.now() * 0.002) * 0.1})`;
+        ctx.fill();
+        s.y += 0.2;
+        if (s.y > height) s.y = 0;
+        s.x += 0.05;
+        if (s.x > width) s.x = 0;
+      }
+    }
+    
+    // === animation loop ===
+    function animate() {
+      if (!ctx) return;
+      
+      const newWidth = window.innerWidth;
+      const newHeight = window.innerHeight;
+      if (canvas.width !== newWidth || canvas.height !== newHeight) {
+        width = newWidth;
+        height = newHeight;
+        canvas.width = width;
+        canvas.height = height;
+        for (let b of bubbles) {
+          b.x = Math.min(Math.max(b.x, b.radius + 5), width - b.radius - 5);
+          b.y = Math.min(Math.max(b.y, b.radius + 5), height - b.radius - 5);
+        }
+      }
+      
+      // trailing effect
+      ctx.fillStyle = "rgba(3, 12, 23, 0.28)";
+      ctx.fillRect(0, 0, width, height);
+      
+      drawStars();
+      
+      for (let b of bubbles) {
+        b.update();
+        b.draw();
+      }
+      
+      handleCollisions();
+      updateParticles();
+      for (let p of particles) p.draw();
+      
+      frameCounter++;
+      maintainBubbles();
+      if (frameCounter > 300) frameCounter = 0;
+      
+      // power mode timer tick
+      if (powerMode && powerModeTimer > 0) {
+        powerModeTimer -= 0.016;
+        if (powerModeTimer <= 0) {
+          powerMode = false;
+          spawnDelay = BASE_SPAWN_DELAY;
+          document.getElementById('powerupText').innerHTML = '✨ click golden bubbles for frenzy ✨';
+        }
+      }
+      
+      animationId = requestAnimationFrame(animate);
+    }
+    
+    // === reset game ===
+    function resetGame() {
+      score = 0;
+      combo = 0;
+      comboMeter = 0;
+      powerMode = false;
+      powerModeTimer = 0;
+      goldenBubblePresent = false;
+      spawnDelay = BASE_SPAWN_DELAY;
+      bubbles = [];
+      particles = [];
+      for (let i = 0; i < 12; i++) {
+        bubbles.push(createBubble());
+      }
+      updateUI();
+      document.getElementById('powerupText').innerHTML = '✨ click golden bubbles for frenzy ✨';
+      document.getElementById('powerupText').style.color = '#ffaa66';
+    }
+    
+    // === event handling ===
+    function setupEvents() {
+      const getCanvasCoords = (clientX, clientY) => {
+        const rect = canvas.getBoundingClientRect();
+        const scaleX = canvas.width / rect.width;
+        const scaleY = canvas.height / rect.height;
+        let x = (clientX - rect.left) * scaleX;
+        let y = (clientY - rect.top) * scaleY;
+        x = Math.min(Math.max(x, 0), width);
+        y = Math.min(Math.max(y, 0), height);
+        return { x, y };
+      };
+      
+      const onClick = (e) => {
+        let clientX, clientY;
+        if (e.touches) {
+          clientX = e.touches[0].clientX;
+          clientY = e.touches[0].clientY;
+          e.preventDefault();
+        } else {
+          clientX = e.clientX;
+          clientY = e.clientY;
+        }
+        const { x, y } = getCanvasCoords(clientX, clientY);
+        popBubble(x, y);
+      };
+      
+      canvas.addEventListener('mousedown', onClick);
+      canvas.addEventListener('touchstart', onClick, { passive: false });
+      
+      document.getElementById('resetBtn').addEventListener('click', () => resetGame());
+    }
+    
+    function resizeCanvas() {
+      width = window.innerWidth;
+      height = window.innerHeight;
+      canvas.width = width;
+      canvas.height = height;
+    }
+    
+    window.addEventListener('resize', () => {
+      resizeCanvas();
+      for (let b of bubbles) {
+        b.x = Math.min(Math.max(b.x, b.radius + 5), width - b.radius - 5);
+        b.y = Math.min(Math.max(b.y, b.radius + 5), height - b.radius - 5);
+      }
+    });
+    
+    resizeCanvas();
+    initStars();
+    resetGame();
+    setupEvents();
+    animate();
+  })();
+</script>
+</body>
+</html>
